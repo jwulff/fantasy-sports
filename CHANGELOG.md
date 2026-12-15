@@ -215,6 +215,15 @@ real ESPN, so those success bodies are hand-built in the captured shape.
 
 ### Fixed
 
+- **`matchups` and `box-scores` read a playoff bye.** A bye is a schedule
+  row with one side, and `matchups` exited 9 `SCHEMA_DRIFT` on every playoff
+  week that had one while `box-scores` printed the missing side as team
+  `"0"`. Rows now carry `is_bye` and `playoff_tier` (ESPN's bracket tier,
+  verbatim; `null` in the regular season); on a bye `team_b_provider_id` is
+  `null`, `team_b_score` is `0.0`, and `team_b_lineup` is empty. A failure in
+  the adapter's own normalization no longer says the provider's response
+  shape changed (#195).
+
 - **`auth logout` exits nonzero when it could not reach a link.** A locked
   Keychain or an unwritable `config.toml` used to warn inside a success
   envelope; now it is `CONFIG_INVALID` (`kind: credential_store`) with the

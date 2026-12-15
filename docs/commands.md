@@ -1188,6 +1188,15 @@ the two diverge when a playoff round spans two NFL weeks; the adapter
 resolves that and puts both identifiers on every matchup. Pairings are
 symmetric (`team_a` / `team_b`, not home/away).
 
+A playoff **bye** is a row with one side. `is_bye` is `true`, `team_a` is the
+team with the bye, `team_b_provider_id` is `null` (not a placeholder id), and
+`team_b_score` is `0.0`. `playoff_tier` is ESPN's own `playoffTierType`,
+verbatim (`WINNERS_BRACKET`, `LOSERS_CONSOLATION_LADDER`, ...), and `null` in
+the regular season: `is_playoff` alone cannot tell a quarterfinal from a
+consolation game. Both fields are on every row. `--output table` shows the
+pairing columns only; the missing side of a bye is an empty cell beside
+`is_bye`.
+
 | Option | |
 |---|---|
 | `--week INTEGER` | NFL scoring period. Omitted: the league's current week |
@@ -1259,7 +1268,9 @@ fantasy-sports matchups --week 1
         "…": "… 2 more keys"
       },
       "scoring_period_id": 1,
-      "matchup_period_id": 1
+      "matchup_period_id": 1,
+      "is_bye": false,
+      "playoff_tier": null
     },
     {
       "provider": "espn",
@@ -1278,7 +1289,9 @@ fantasy-sports matchups --week 1
         "…": "… 2 more keys"
       },
       "scoring_period_id": 1,
-      "matchup_period_id": 1
+      "matchup_period_id": 1,
+      "is_bye": false,
+      "playoff_tier": null
     },
     "… 3 more items"
   ],
@@ -1299,6 +1312,11 @@ the public 2018 league cannot produce one — the real refusal is under
 from the synthetic cassette. That fixture's per-player stat rows are for a
 different scoring period than the one requested, so every player reads
 `0.0` here; a live read carries real projections and totals.
+
+A playoff bye reads as it does in [`matchups`](#matchups): `is_bye` is
+`true`, `team_b_provider_id` is `null`, `team_b_score` is `0.0`, and
+`team_b_lineup` is `[]`. `playoff_tier` is the same verbatim tier, `null` in
+the regular season.
 
 | Option | |
 |---|---|
@@ -1457,7 +1475,9 @@ fantasy-sports box-scores --week 1
       ],
       "is_playoff": false,
       "scoring_period_id": 1,
-      "matchup_period_id": 1
+      "matchup_period_id": 1,
+      "is_bye": false,
+      "playoff_tier": null
     }
   ],
   "error": null

@@ -44,6 +44,8 @@ def box_scores(
     and ``team_b_lineup``: one entry per roster slot, with the slot, the
     player, their own position, the pro opponent, projected points, actual
     points, and whether the slot counted toward the score.
+    On a playoff bye ``is_bye`` is true, ``team_b_provider_id`` is ``None``
+    and ``team_b_lineup`` is empty.
 
     Bench points are not computed here. They are ordinary arithmetic over
     ``started`` and ``actual_points``, and a consumer that wants them can do it

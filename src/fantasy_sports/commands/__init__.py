@@ -350,6 +350,15 @@ register(
         handler="fantasy_sports.commands.matchups:matchups",
         shape=DataShape.COLLECTION,
         params=(Param(name="week", help=_WEEK_HELP, annotation=int | None),),
+        table_columns=(
+            "week",
+            "team_a_provider_id",
+            "team_a_score",
+            "team_b_provider_id",
+            "team_b_score",
+            "is_bye",
+            "playoff_tier",
+        ),
     )
 )
 

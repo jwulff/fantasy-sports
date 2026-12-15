@@ -377,6 +377,22 @@ human stderr echo so stdout and stderr remain one parseable JSON line each.
 Parser-level argument failures use `CONFIG_INVALID` exit 6 in this explicit
 machine-output mode, keeping the error code and exit status consistent.
 
+### Amendment, 2026-12-15: a bye is a matchup with one side
+
+`matchups` and `box-scores` rows gain `is_bye` and `playoff_tier`, always
+present, and `team_b_provider_id` becomes nullable (jwulff/fantasy-sports#195).
+The schema stays `fantasy-sports/v1`. The two fields are additive on the
+precedent above: `is_bye: false` and the tier ESPN already reported are what
+every earlier row would have said. The nullable id is not a change to any row
+that used to be emitted: a bye never produced a row at all, because the read
+failed with `SCHEMA_DRIFT`. A consumer sees `null` only on a row it could not
+previously receive, and `is_bye` says so before it reads the id.
+
+`SCHEMA_DRIFT` keeps its code and exit status when the failure is in this
+tool's own normalization of a response `espn-api` read. Only the message and
+remediation change, to stop saying the provider's shape changed, and
+`details.raised_in: "adapter"` marks the case.
+
 ## Consequences
 
 **Easier:** Agents can act correctly on failure without parsing English. Cron

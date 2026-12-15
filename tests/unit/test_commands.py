@@ -258,6 +258,110 @@ def test_matchups_on_the_second_scoring_period_of_a_playoff_round(espn: Recorded
     assert data[0]["scoring_period_id"] == 14
     assert data[0]["matchup_period_id"] == 13
     assert data[0]["is_playoff"] is True
+    # Unchanged by the bye work apart from the two fields it added (#195).
+    assert data[0]["is_bye"] is False
+    assert data[0]["playoff_tier"] == "WINNERS_BRACKET"
+    assert data[0]["team_b_provider_id"] == "2"
+    assert data[0]["team_b_score"] == 150.0
+
+
+def test_a_regular_season_matchup_is_not_a_bye_and_has_no_playoff_tier(espn: RecordedEspn):
+    data = matchups_command.matchups(week=2).data
+    assert len(data) == 1
+    assert data[0]["is_bye"] is False
+    assert data[0]["playoff_tier"] is None
+    assert data[0]["team_a_provider_id"] == "1"
+    assert data[0]["team_b_provider_id"] == "2"
+    assert data[0]["team_b_score"] == 91.75
+
+
+def _bracket_with_a_bye() -> dict[str, Any]:
+    """The synthetic league's ``mMatchupScore`` with a bye in its playoff round.
+
+    Hand-written to the shape ESPN serves for a bracket with first-round byes:
+    the bye is a ``schedule[]`` entry with a ``home`` side and **no** ``away``
+    key at all. Teams 4 to 6 are not in the two-team fixture, which is
+    deliberate: ``espn-api`` resolves a side to a ``Team`` only when the id
+    matches, so those rows also cover a side it left unresolved.
+    """
+    body = json.loads(RecordedEspn().by_view["mMatchupScore"])
+    body["schedule"] = [row for row in body["schedule"] if row["matchupPeriodId"] != 13] + [
+        {
+            "home": {"teamId": 1, "totalPoints": 0.0},
+            "id": 85,
+            "matchupPeriodId": 13,
+            "playoffTierType": "WINNERS_BRACKET",
+            "winner": "UNDECIDED",
+        },
+        {
+            "away": {"teamId": 4, "totalPoints": 97.5},
+            "home": {"teamId": 2, "totalPoints": 101.25},
+            "id": 86,
+            "matchupPeriodId": 13,
+            "playoffTierType": "WINNERS_BRACKET",
+            "winner": "HOME",
+        },
+        {
+            "away": {"teamId": 6, "totalPoints": 70.0},
+            "home": {"teamId": 5, "totalPoints": 64.5},
+            "id": 87,
+            "matchupPeriodId": 13,
+            "playoffTierType": "LOSERS_CONSOLATION_LADDER",
+            "winner": "AWAY",
+        },
+    ]
+    return body
+
+
+def test_a_playoff_bye_is_a_matchup_with_one_side_not_schema_drift(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """jwulff/fantasy-sports#195. ESPN had not drifted; a bye has no away side.
+
+    ``espn-api`` builds such a row with no ``away_team`` attribute at all, and
+    the adapter read it unguarded, so every playoff week with a bye exited 9.
+    """
+    install_espn(monkeypatch, overrides={"mMatchupScore": _bracket_with_a_bye()})
+    data = matchups_command.matchups(week=13).data
+    assert len(data) == 3
+
+    bye, game, consolation = data
+    assert bye["is_bye"] is True
+    assert bye["team_a_provider_id"] == "1"
+    # JSON null, not "0": a placeholder id would be a team that does not exist.
+    assert bye["team_b_provider_id"] is None
+    assert bye["team_b_score"] == 0.0
+    assert bye["is_playoff"] is True
+    assert bye["playoff_tier"] == "WINNERS_BRACKET"
+    assert bye["provider_id"] == "85"
+    assert "away" not in bye["raw"]
+
+    assert game["is_bye"] is False
+    assert (game["team_a_provider_id"], game["team_b_provider_id"]) == ("2", "4")
+    assert (game["team_a_score"], game["team_b_score"]) == (101.25, 97.5)
+    assert game["playoff_tier"] == "WINNERS_BRACKET"
+    assert game["provider_id"] == "86"
+
+    assert consolation["is_bye"] is False
+    assert (consolation["team_a_provider_id"], consolation["team_b_provider_id"]) == ("5", "6")
+    assert consolation["playoff_tier"] == "LOSERS_CONSOLATION_LADDER"
+    assert consolation["is_playoff"] is True
+
+
+@pytest.mark.parametrize("fmt", [OutputFormat.TABLE, OutputFormat.CSV, OutputFormat.JSON])
+def test_a_bye_renders_in_every_format(monkeypatch: pytest.MonkeyPatch, fmt: OutputFormat):
+    """The missing side is an empty cell beside ``is_bye``, never a crash.
+
+    The table is narrowed to the columns that say who played whom: thirteen
+    keys in a hundred columns squeezed the two new ones out of sight.
+    """
+    install_espn(monkeypatch, overrides={"mMatchupScore": _bracket_with_a_bye()})
+    columns = REGISTRY["matchups"].table_columns
+    text = render(matchups_command.matchups(week=13), fmt, columns=columns)
+    assert "is_bye" in text
+    assert "WINNERS_BRACKET" in text
+    # A hundred columns elide the long tier's tail; the table is a convenience.
+    assert "LOSERS_CONSOLAT" in text
 
 
 def test_transactions_walk_backward_under_a_stated_cap(espn: RecordedEspn):
