@@ -463,6 +463,25 @@ def _espn_frame(exc: BaseException) -> str | None:
     return frame
 
 
+def _raised_in_adapter(exc: BaseException) -> bool:
+    """True when ``exc`` came from this package with no ``espn_api`` frame at all.
+
+    That is the signature of a failure *after* the library read the response:
+    the payload parsed, and our own normalization tripped on a row it does not
+    handle. A playoff bye did exactly this (jwulff/fantasy-sports#195), and
+    "the provider's response shape changed" sent its reader looking for an
+    ESPN change that had not happened.
+    """
+    if _espn_frame(exc) is not None:
+        return False
+    traceback = exc.__traceback__
+    module = ""
+    while traceback is not None:
+        module = traceback.tb_frame.f_globals.get("__name__", "")
+        traceback = traceback.tb_next
+    return module.startswith("fantasy_sports.")
+
+
 def _missing_key(exc: BaseException) -> str | None:
     """The key a ``KeyError`` names, when it is safe to report.
 
@@ -2767,6 +2786,25 @@ def _drift(exc: BaseException, *, view: str, operation: str) -> SchemaDriftError
     key = _missing_key(exc)
     path = [part for part in (view, frame, key) if part]
     what = f"missing key {key!r}" if key else f"{type(exc).__name__}: {_clean(exc)}"
+    if _raised_in_adapter(exc):
+        # Still `SCHEMA_DRIFT`: a shape this tool cannot read, and a new code
+        # would be an API change (ADR-0004). Only the sentence is corrected.
+        return SchemaDriftError(
+            f"fantasy-sports could not normalize ESPN's {view} response ({what}). "
+            "espn-api read it; the failure is in this tool's adapter.",
+            path=path,
+            provider=PROVIDER,
+            remediation=(
+                "File an issue with this error payload. The response parsed, so this is "
+                "as likely a row variant the adapter does not handle as a provider change."
+            ),
+            details={
+                "view": view,
+                "operation": operation,
+                "cause": type(exc).__name__,
+                "raised_in": "adapter",
+            },
+        )
     return SchemaDriftError(
         f"ESPN's {view} response no longer has the shape espn-api reads "
         f"({what}" + (f", in {frame}" if frame else "") + ").",
@@ -4062,8 +4100,12 @@ def _matchup(
     matchup_period: int,
     index: int,
 ) -> Matchup:
-    home_id = _team_id_of(matchup.home_team)
-    away_id = _team_id_of(matchup.away_team)
+    home_id = _side_id(matchup, "home")
+    # A playoff bye is a `schedule[]` entry with no `away` key. `espn-api`
+    # then never sets `away_team` at all, so the attribute is absent rather
+    # than `None` (jwulff/fantasy-sports#195).
+    away_id = _side_id(matchup, "away")
+    is_bye = away_id == 0
     raw = raw_entries.get((home_id, away_id), {})
     provider_id = str(raw.get("id")) if raw.get("id") is not None else f"{matchup_period}-{index}"
     return Matchup(
@@ -4072,13 +4114,37 @@ def _matchup(
         week=matchup_period,
         team_a_provider_id=str(home_id),
         team_a_score=float(matchup.home_score or 0.0),
-        team_b_provider_id=str(away_id),
-        team_b_score=float(matchup.away_score or 0.0),
+        team_b_provider_id=None if is_bye else str(away_id),
+        team_b_score=0.0 if is_bye else float(matchup.away_score or 0.0),
         is_playoff=bool(matchup.is_playoff),
         scoring_period_id=scoring_period,
         matchup_period_id=matchup_period,
+        is_bye=is_bye,
+        playoff_tier=_playoff_tier(matchup),
         raw=dict(raw),
     )
+
+
+def _side_id(matchup: Any, side: str) -> int:
+    """One side's team id, ``0`` when the row has no such side.
+
+    ``espn-api`` resolves a side to a ``Team`` only when the id matches a
+    league team, and leaves the attribute unset otherwise; the id it parsed
+    from the payload is kept privately either way. ESPN team ids start at 1,
+    and ``_schedule_entries`` keys an absent side as ``0`` too.
+    """
+    team = getattr(matchup, f"{side}_team", None)
+    if team is not None:
+        return _team_id_of(team)
+    return _as_int(getattr(matchup, f"_{side}_team_id", None)) or 0
+
+
+def _playoff_tier(item: Any) -> str | None:
+    """ESPN's ``playoffTierType`` verbatim, ``None`` for ``NONE`` or absent."""
+    tier = getattr(item, "matchup_type", None)
+    if not isinstance(tier, str) or not tier or tier == "NONE":
+        return None
+    return tier
 
 
 BENCH_SLOTS: frozenset[str] = frozenset({"BE", "IR"})
@@ -4099,7 +4165,10 @@ def _box_score(
     opponents: Mapping[tuple[int, int], int],
 ) -> BoxScore:
     home_id = _team_id_of(box.home_team)
-    away_id = _team_id_of(box.away_team)
+    # `espn-api` leaves a bye's absent side as `None` here, where its
+    # `Matchup` leaves the attribute unset; both read as team id 0.
+    away_id = _team_id_of(getattr(box, "away_team", None))
+    is_bye = away_id == 0
     return BoxScore(
         provider=PROVIDER,
         provider_id=f"{matchup_period}-{index}",
@@ -4107,12 +4176,16 @@ def _box_score(
         team_a_provider_id=str(home_id),
         team_a_score=float(getattr(box, "home_score", 0.0) or 0.0),
         team_a_lineup=_lineup(getattr(box, "home_lineup", None), opponents, scoring_period),
-        team_b_provider_id=str(away_id),
-        team_b_score=float(getattr(box, "away_score", 0.0) or 0.0),
-        team_b_lineup=_lineup(getattr(box, "away_lineup", None), opponents, scoring_period),
+        team_b_provider_id=None if is_bye else str(away_id),
+        team_b_score=0.0 if is_bye else float(getattr(box, "away_score", 0.0) or 0.0),
+        team_b_lineup=(
+            () if is_bye else _lineup(getattr(box, "away_lineup", None), opponents, scoring_period)
+        ),
         is_playoff=bool(getattr(box, "is_playoff", False)),
         scoring_period_id=scoring_period,
         matchup_period_id=matchup_period,
+        is_bye=is_bye,
+        playoff_tier=_playoff_tier(box),
         raw={"matchup_type": getattr(box, "matchup_type", None)},
     )
 

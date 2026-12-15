@@ -13,6 +13,7 @@ canary league exists only for 2018.
 
 from __future__ import annotations
 
+import json
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -71,6 +72,52 @@ def test_a_lineup_entry_carries_what_a_recap_is_written_from(espn: RecordedEspn)
     }
     assert entry["player_name"]
     assert isinstance(entry["projected_points"], float)
+
+
+def test_a_played_box_score_is_not_a_bye(espn: RecordedEspn):
+    """The recorded row, unchanged apart from the two fields #195 added."""
+    found = _first(espn)
+    assert found["is_bye"] is False
+    assert found["team_b_provider_id"] == "2"
+    assert len(found["team_b_lineup"]) == 15
+    assert found["playoff_tier"] == (found["raw"]["matchup_type"] if found["is_playoff"] else None)
+
+
+def test_a_playoff_bye_is_a_box_score_with_one_lineup(monkeypatch: pytest.MonkeyPatch):
+    """jwulff/fantasy-sports#195. A bye is a schedule row with no ``away`` key.
+
+    The fixture is the recorded interaction with its ``away`` side removed and
+    a bracket tier set, which is the shape ESPN serves. ``espn-api`` leaves the
+    absent side as ``None``, and the adapter used to print that as team ``"0"``.
+    """
+    recorded = RecordedEspn()
+    body = json.loads(
+        next(text for key, text in recorded.bodies.items() if "mScoreboard" in str(key))
+    )
+    played = body["schedule"][0]
+    bye = {key: value for key, value in played.items() if key != "away"}
+    bye["playoffTierType"] = "WINNERS_BRACKET"
+    played["playoffTierType"] = "LOSERS_CONSOLATION_LADDER"
+    body["schedule"] = [bye, played]
+    install_espn(monkeypatch, overrides={"mScoreboard": body})
+
+    data = box_scores(week=WEEK).data
+    assert len(data) == 2
+    first, second = data
+
+    assert first["is_bye"] is True
+    assert first["team_a_provider_id"] == "1"
+    assert len(first["team_a_lineup"]) == 15
+    assert first["team_b_provider_id"] is None
+    assert first["team_b_score"] == 0.0
+    assert first["team_b_lineup"] == []
+    assert first["is_playoff"] is True
+    assert first["playoff_tier"] == "WINNERS_BRACKET"
+
+    assert second["is_bye"] is False
+    assert second["team_b_provider_id"] == "2"
+    assert len(second["team_b_lineup"]) == 15
+    assert second["playoff_tier"] == "LOSERS_CONSOLATION_LADDER"
 
 
 def test_bench_slots_are_not_started_and_starters_are(espn: RecordedEspn):

@@ -45,6 +45,11 @@ def matchups(
     ``team_b``, not home/away) and carries both ``scoring_period_id`` and
     ``matchup_period_id``; they are equal in the regular season, which is
     exactly why the split is easy to miss.
+
+    A playoff bye is a row with one side: ``is_bye`` is true,
+    ``team_b_provider_id`` is ``None`` and ``team_b_score`` is ``0.0``.
+    ``playoff_tier`` is the provider's bracket tier, verbatim, and ``None`` in
+    the regular season.
     """
     ctx = open_read(league, season, fresh=fresh, no_cache=no_cache)
     scoring_period = (

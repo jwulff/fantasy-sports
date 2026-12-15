@@ -145,7 +145,9 @@
       ],
       "is_playoff": false,
       "scoring_period_id": 1,
-      "matchup_period_id": 1
+      "matchup_period_id": 1,
+      "is_bye": false,
+      "playoff_tier": null
     }
   ],
   "error": null

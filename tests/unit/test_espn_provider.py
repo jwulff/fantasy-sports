@@ -1130,6 +1130,35 @@ def test_a_missing_key_is_schema_drift_carrying_the_offending_path():
     assert "record" in payload["details"]["path"]
     assert any("espn_api" in part for part in payload["details"]["path"])
     assert payload["details"]["provider"] == "espn"
+    # Raised inside `espn-api` reading the payload: this one is the provider's.
+    assert "no longer has the shape espn-api reads" in payload["message"]
+    assert "raised_in" not in payload["details"]
+
+
+def test_a_failure_in_our_own_normalization_does_not_blame_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """jwulff/fantasy-sports#195. ``espn-api`` read the response; we tripped.
+
+    Still ``SCHEMA_DRIFT``, because a new code is an API change, but the
+    sentence no longer says the provider's shape changed. That wording sent
+    the reader of a playoff bye looking for an ESPN change that had not
+    happened.
+    """
+    from fantasy_sports.providers import espn as adapter
+
+    # Not a mapping, so the adapter's own `_matchup` raises `AttributeError`
+    # after the library has returned: no `espn_api` frame in the traceback.
+    monkeypatch.setattr(adapter, "_schedule_entries", lambda *args, **kwargs: None)
+    with _cassette("espn/synthetic_2026.yaml"), pytest.raises(SchemaDriftError) as err:
+        EspnProvider().fetch_matchups(*SYNTHETIC, 2)
+    payload = err.value.to_dict()
+    assert payload["code"] == "SCHEMA_DRIFT"
+    assert "could not normalize" in payload["message"]
+    assert "AttributeError" in payload["message"]
+    assert "response shape changed" not in payload["remediation"]
+    assert payload["details"]["raised_in"] == "adapter"
+    assert payload["details"]["cause"] == "AttributeError"
 
 
 def test_a_half_built_league_is_not_memoised():

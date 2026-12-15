@@ -385,8 +385,11 @@ class Matchup(ProviderObject):
     """The **provider's matchup week**, not necessarily the NFL week."""
     team_a_provider_id: str
     team_a_score: float
-    team_b_provider_id: str
+    team_b_provider_id: str | None
+    """``None`` on a bye (:attr:`is_bye`): there is no second team, and a
+    placeholder id would be a team that does not exist."""
     team_b_score: float
+    """``0.0`` on a bye."""
     is_playoff: bool
     raw: Mapping[str, Any]
     scoring_period_id: int | None = None
@@ -395,6 +398,14 @@ class Matchup(ProviderObject):
     matchup_period_id: int | None = None
     """ESPN's matchup period. Equal to :attr:`scoring_period_id` in the regular
     season, which is exactly why the split is easy to miss."""
+    is_bye: bool = False
+    """True when the row has one side only: a playoff bye. ``team_a`` is the
+    team with the bye (jwulff/fantasy-sports#195)."""
+    playoff_tier: str | None = None
+    """The provider's own bracket tier, verbatim, e.g. ESPN's
+    ``WINNERS_BRACKET`` or ``LOSERS_CONSOLATION_LADDER``; ``None`` in the
+    regular season. The vocabulary does not normalize (ADR-0002): playoff
+    formats are the provider's, and this only says which bracket a row is in."""
 
 
 @dataclass(frozen=True)
@@ -446,12 +457,18 @@ class BoxScore(ProviderObject):
     team_a_provider_id: str
     team_a_score: float
     team_a_lineup: tuple[LineupEntry, ...]
-    team_b_provider_id: str
+    team_b_provider_id: str | None
+    """``None`` on a bye, as on :class:`Matchup`."""
     team_b_score: float
     team_b_lineup: tuple[LineupEntry, ...]
+    """Empty on a bye."""
     is_playoff: bool = False
     scoring_period_id: int | None = None
     matchup_period_id: int | None = None
+    is_bye: bool = False
+    """True when the row has one side only, as on :class:`Matchup`."""
+    playoff_tier: str | None = None
+    """The provider's bracket tier, verbatim, as on :class:`Matchup`."""
 
     @property
     def team_a_bench_points(self) -> float:

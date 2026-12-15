@@ -314,6 +314,28 @@ def test_a_matchup_surfaces_both_period_identifiers():
     assert matchup.raw["matchupPeriodId"] == 3
 
 
+def test_a_bye_is_a_matchup_whose_second_team_is_absent():
+    """jwulff/fantasy-sports#195. No placeholder id for a team that does not exist."""
+    payload = dict(MATCHUP_PAYLOAD) | {
+        "is_playoff": True,
+        "is_bye": True,
+        "playoff_tier": "WINNERS_BRACKET",
+        "team_b_provider_id": None,
+        "team_b_score": 0.0,
+    }
+    plain = Matchup.from_payload(payload).to_dict()
+    assert plain["is_bye"] is True
+    assert plain["team_b_provider_id"] is None
+    assert plain["playoff_tier"] == "WINNERS_BRACKET"
+
+
+def test_a_matchup_written_before_byes_existed_still_reads():
+    """Both fields are additive: a payload without them is an ordinary game."""
+    plain = Matchup.from_payload(MATCHUP_PAYLOAD).to_dict()
+    assert plain["is_bye"] is False
+    assert plain["playoff_tier"] is None
+
+
 def test_a_playoff_matchup_may_span_two_scoring_periods():
     payload = dict(MATCHUP_PAYLOAD) | {
         "week": 15,
